@@ -724,6 +724,11 @@ function scEmitSingbox(ctx) {
     let config = { ...base, outbounds, route };
     if (opt.momo) {
         Object.assign(config, scMomoSkeleton(opt));
+        // DNS rules select a server only after the inbound enters the DNS module.
+        route.rules = [
+            { inbound: ['dns-in'], action: 'hijack-dns' },
+            ...(Array.isArray(route.rules) ? route.rules : []),
+        ];
         scInfo('已注入 momo 骨架（redirect-in/tproxy-in/tun-in/dns-in/fake-ip-dns-server/clash_api）');
     }
     return JSON.stringify(config, null, 2);
