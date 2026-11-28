@@ -107,7 +107,8 @@ function scMomoSkeleton(opt) {
             { type: 'redirect', tag: 'redirect-in', listen_port: redirectPort, sniff: true },
             { type: 'tproxy', tag: 'tproxy-in', listen_port: tproxyPort, network: 'udp', sniff: true },
             { type: 'tun', tag: 'tun-in', interface_name: tunName, stack: 'gvisor', auto_route: false, strict_route: false, sniff: true },
-            { type: 'direct', tag: 'dns-in', listen_port: dnsPort, network: 'udp' },
+            // momo redirects LAN DNS over both transports and both address families.
+            { type: 'direct', tag: 'dns-in', listen: '::', listen_port: dnsPort },
         ],
         dns: {
             servers: [
