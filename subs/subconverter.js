@@ -30,6 +30,7 @@
  *   以下为扁平参数，覆盖 momo 骨架默认值（momo=1 时生效）：
  *     redirectPort=5140  tproxyPort=5141  dnsPort=1053  tunName=utun
  *     dnsServer=223.5.5.5  fakeIP=198.18.0.0/15  fakeIP6=fc00::/18
+ *     fakeip=0         返回真实 IP；默认启用 FakeIP（与地址池参数 fakeIP 区分）
  *     clashPort=9090  clashSecret=
  *   includeUnsupportedProxy  可选，true=包含被平台过滤器排除的节点（如 anytls+reality）
  *   remote             可选，true=远程引用规则集（默认拉取后内联）
@@ -113,10 +114,10 @@ function scMomoSkeleton(opt) {
         dns: {
             servers: [
                 { tag: 'dns-direct', type: 'udp', server: dnsServer },
-                { tag: 'fake-ip-dns-server', type: 'fakeip', inet4_range: fakeIP, inet6_range: fakeIP6 },
+                ...(opt.fakeIpEnabled ? [{ tag: 'fake-ip-dns-server', type: 'fakeip', inet4_range: fakeIP, inet6_range: fakeIP6 }] : []),
             ],
             rules: [
-                { inbound: ['dns-in'], server: 'fake-ip-dns-server' },
+                { inbound: ['dns-in'], server: opt.fakeIpEnabled ? 'fake-ip-dns-server' : 'dns-direct' },
             ],
         },
         experimental: {
@@ -218,6 +219,7 @@ function scParseOptions() {
             || scPick(o, ['tunName', 'tun_name', 'tunIface'], undefined),
         dnsServer: scPick(realQuery, ['dnsServer', 'dns_server'], undefined)
             || scPick(o, ['dnsServer', 'dns_server'], undefined),
+        fakeIpEnabled: scBool(scPick(realQuery, ['fakeip'], scPick(o, ['fakeip'], true))),
         fakeIP: scPick(realQuery, ['fakeIP', 'fake_ip'], undefined)
             || scPick(o, ['fakeIP', 'fake_ip'], undefined),
         fakeIP6: scPick(realQuery, ['fakeIP6', 'fake_ip6'], undefined)
