@@ -701,6 +701,11 @@ function scEmitSingbox(ctx) {
     if (!outbounds.some((o) => o && o.tag === 'DIRECT')) {
         outbounds.push({ type: 'direct', tag: 'DIRECT' });
     }
+    // 先记录各组想要的成员，等所有组都加进 outbounds 后再统一清洗：
+    // 取节点阶段是「全量」（为了让正则匹配不受平台过滤影响），但输出阶段
+    // sing-box producer 会滤掉目标平台不支持的节点。若组仍引用被滤掉的 tag，
+    // 会出现 dependency not found。所以按实际存在的 outbound tag 清洗组成员。
+    const pendingGroups = [];
     for (const g of groups) {
         const o = {
             type: scSingboxGroupType(g.type),
@@ -713,7 +718,17 @@ function scEmitSingbox(ctx) {
             if (d) o.interval = d;
             if (g.tolerance > 0) o.tolerance = g.tolerance;
         }
+        pendingGroups.push(o);
         outbounds.push(o);
+    }
+    const existingTags = new Set(outbounds.map((o) => o && o.tag).filter((t) => t != null));
+    for (const o of pendingGroups) {
+        const kept = o.outbounds.filter((t) => existingTags.has(t));
+        const dropped = o.outbounds.length - kept.length;
+        if (dropped > 0) {
+            scWarn(`组 ${o.tag}：剔除 ${dropped} 个不存在的出站引用（${o.outbounds.filter((t) => !existingTags.has(t)).join(', ')}）`);
+        }
+        o.outbounds = kept.length ? kept : ['DIRECT'];
     }
     const route = base.route && typeof base.route === 'object' ? { ...base.route } : {};
     if (remoteRules.length) {
