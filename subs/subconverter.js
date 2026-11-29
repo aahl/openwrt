@@ -34,7 +34,6 @@
  *   includeUnsupportedProxy  可选，true=包含被平台过滤器排除的节点（如 anytls+reality）
  *   remote             可选，true=远程引用规则集（默认拉取后内联）
  *   geoipTag / geositeTag  sing-box 的 geo 规则集 tag，默认 geoip-cn / geosite-cn
- *   geoipCnUrl         可选，覆盖 GEOIP,CN 使用的二进制 .srs 下载地址
  *   timeout            可选，拉取超时毫秒，默认 15000
  *
  * 注意：这是「快捷脚本」，不要包成 function operator()，也不要在末尾 return。
@@ -105,11 +104,10 @@ function scMomoSkeleton(opt) {
     const clashSecret = opt.clashSecret || '';
     return {
         inbounds: [
-            { type: 'redirect', tag: 'redirect-in', listen: '::', listen_port: redirectPort, sniff: true },
+            { type: 'redirect', tag: 'redirect-in', listen_port: redirectPort, sniff: true },
             { type: 'tproxy', tag: 'tproxy-in', listen_port: tproxyPort, network: 'udp', sniff: true },
             { type: 'tun', tag: 'tun-in', interface_name: tunName, stack: 'gvisor', auto_route: false, strict_route: false, sniff: true },
-            // momo redirects LAN DNS over both transports and both address families.
-            { type: 'direct', tag: 'dns-in', listen: '::', listen_port: dnsPort },
+            { type: 'direct', tag: 'dns-in', listen_port: dnsPort, network: 'udp' },
         ],
         dns: {
             servers: [
@@ -183,7 +181,9 @@ function scParseOptions() {
     const url = scPick(realQuery, ['url', 'ini', 'src'], undefined)
         || scPick(o, ['url', 'ini', 'src', 'u'], undefined);
     if (!url || typeof url !== 'string') {
-        throw new Error('缺少 $options.url（SubConverter .ini 地址）');
+        // 未提供 rule.ini 地址时视为「本脚本无需处理」，保持 Sub-Store 原始输出，
+        // 不再往订阅里写入报错注释。
+        return { skip: true, target: rawTarget, reason: 'no-url' };
     }
     // sub 自动取 URL 路径里的组合订阅/订阅名（/download/collection/<name>/...）
     const sub = scPick(realQuery, ['sub', 'subscription'], undefined)
@@ -225,8 +225,6 @@ function scParseOptions() {
         clashSecret: scPick(realQuery, ['clashSecret', 'clash_secret'], undefined)
             || scPick(o, ['clashSecret', 'clash_secret'], undefined),
         geoipTag: String(scPick(o, ['geoipTag'], 'geoip-cn')),
-        geoipCnUrl: scPick(realQuery, ['geoipCnUrl'], undefined)
-            || scPick(o, ['geoipCnUrl'], 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geoip/cn.srs'),
         geositeTag: String(scPick(o, ['geositeTag'], 'geosite-cn')),
         timeout: Number(scPick(o, ['timeout'], 15000)) || 15000,
     };
@@ -545,6 +543,7 @@ function scRuleForTarget(line, target, policy, opt) {
         const isCn = String(r.content).toLowerCase() === 'cn';
         const prefix = r.type === 'GEOIP' ? opt.geoipTag : opt.geositeTag;
         const tag = isCn ? prefix : `${prefix}-${String(r.content).toLowerCase()}`;
+        scWarn(`sing-box：${r.type},${r.content} 转为 rule_set ${tag}（请确保配置里定义了该 rule set）`);
         return { rule_set: [tag], action: 'route', outbound: policy };
     }
     return null;
@@ -723,34 +722,10 @@ function scEmitSingbox(ctx) {
     if (allRules.length) {
         route.rules = (Array.isArray(route.rules) ? route.rules : []).concat(allRules);
     }
-    const referenced = new Set();
-    const collectReferences = (rules) => {
-        for (const rule of rules ?? []) {
-            if (Array.isArray(rule.rule_set)) rule.rule_set.forEach((tag) => referenced.add(tag));
-            else if (typeof rule.rule_set === 'string') referenced.add(rule.rule_set);
-            collectReferences(rule.rules);
-        }
-    };
-    collectReferences(route.rules);
-    const defined = new Set((route.rule_set ?? []).map((set) => set.tag));
-    if (referenced.has(opt.geoipTag) && !defined.has(opt.geoipTag)) {
-        route.rule_set = [...(route.rule_set ?? []), {
-            type: 'remote', tag: opt.geoipTag, format: 'binary',
-            url: opt.geoipCnUrl, download_detour: 'DIRECT',
-        }];
-        defined.add(opt.geoipTag);
-    }
-    const missing = [...referenced].filter((tag) => !defined.has(tag));
-    if (missing.length) throw new Error(`sing-box：未定义的规则集：${missing.join(', ')}`);
     route.final = finalPolicy || 'DIRECT';
     let config = { ...base, outbounds, route };
     if (opt.momo) {
         Object.assign(config, scMomoSkeleton(opt));
-        // DNS rules select a server only after the inbound enters the DNS module.
-        route.rules = [
-            { inbound: ['dns-in'], action: 'hijack-dns' },
-            ...(Array.isArray(route.rules) ? route.rules : []),
-        ];
         scInfo('已注入 momo 骨架（redirect-in/tproxy-in/tun-in/dns-in/fake-ip-dns-server/clash_api）');
     }
     return JSON.stringify(config, null, 2);
@@ -769,6 +744,8 @@ async function scMain() {
                 : ProxyUtils.Base64.encode(raw);
             scSetOutput(encoded);
             scInfo(`target=${opt.target}：已输出 base64 节点订阅（${raw.length} 字节）`);
+        } else if (opt.reason === 'no-url') {
+            scInfo('未提供 url/rule.ini 地址，跳过规则转换，保持 Sub-Store 原始输出');
         } else {
             scInfo(`target=${opt.target} 不在本脚本处理范围，保持 Sub-Store 原始输出`);
         }
