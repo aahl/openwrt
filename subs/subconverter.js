@@ -746,6 +746,27 @@ function scEmitSingbox(ctx) {
     if (allRules.length) {
         route.rules = (Array.isArray(route.rules) ? route.rules : []).concat(allRules);
     }
+    // sing-box 对引用了未定义 rule_set 的规则会直接 FATAL（rule-set not found）。
+    // 典型来源是 rule.ini 的 []GEOIP,CN —— 它转成 rule_set: [geoip-cn] 但 sing-box 1.12+
+    // 已删除内联 geoip，配置里没有该 rule_set 定义。剔除这类悬空规则，避免启动失败。
+    const definedRuleSets = new Set((Array.isArray(route.rule_set) ? route.rule_set : [])
+        .map((rs) => rs && rs.tag).filter((t) => t != null));
+    if (Array.isArray(route.rules)) {
+        const before = route.rules.length;
+        route.rules = route.rules.filter((rule) => {
+            const refs = rule && rule.rule_set;
+            if (!refs) return true;
+            const arr = Array.isArray(refs) ? refs : [refs];
+            const missing = arr.filter((t) => !definedRuleSets.has(t));
+            if (missing.length) {
+                scWarn(`sing-box：剔除引用未定义 rule_set 的规则（${missing.join(', ')}）`);
+                return false;
+            }
+            return true;
+        });
+        const dropped = before - route.rules.length;
+        if (dropped) scWarn(`sing-box：共剔除 ${dropped} 条引用未定义 rule_set 的规则`);
+    }
     route.final = finalPolicy || 'DIRECT';
     let config = { ...base, outbounds, route };
     if (opt.momo) {
