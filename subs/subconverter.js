@@ -34,6 +34,7 @@
  *   includeUnsupportedProxy  可选，true=包含被平台过滤器排除的节点（如 anytls+reality）
  *   remote             可选，true=远程引用规则集（默认拉取后内联）
  *   geoipTag / geositeTag  sing-box 的 geo 规则集 tag，默认 geoip-cn / geosite-cn
+ *   geoipCnUrl         可选，覆盖 GEOIP,CN 使用的二进制 .srs 下载地址
  *   timeout            可选，拉取超时毫秒，默认 15000
  *
  * 注意：这是「快捷脚本」，不要包成 function operator()，也不要在末尾 return。
@@ -104,10 +105,10 @@ function scMomoSkeleton(opt) {
     const clashSecret = opt.clashSecret || '';
     return {
         inbounds: [
-            { type: 'redirect', tag: 'redirect-in', listen_port: redirectPort, sniff: true },
+            { type: 'redirect', tag: 'redirect-in', listen: '::', listen_port: redirectPort, sniff: true },
             { type: 'tproxy', tag: 'tproxy-in', listen_port: tproxyPort, network: 'udp', sniff: true },
             { type: 'tun', tag: 'tun-in', interface_name: tunName, stack: 'gvisor', auto_route: false, strict_route: false, sniff: true },
-            { type: 'direct', tag: 'dns-in', listen_port: dnsPort, network: 'udp' },
+            { type: 'direct', tag: 'dns-in', listen: '::', listen_port: dnsPort },
         ],
         dns: {
             servers: [
@@ -226,6 +227,8 @@ function scParseOptions() {
         clashSecret: scPick(realQuery, ['clashSecret', 'clash_secret'], undefined)
             || scPick(o, ['clashSecret', 'clash_secret'], undefined),
         geoipTag: String(scPick(o, ['geoipTag'], 'geoip-cn')),
+        geoipCnUrl: scPick(realQuery, ['geoipCnUrl'], undefined)
+            || scPick(o, ['geoipCnUrl'], 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geoip/cn.srs'),
         geositeTag: String(scPick(o, ['geositeTag'], 'geosite-cn')),
         timeout: Number(scPick(o, ['timeout'], 15000)) || 15000,
     };
@@ -746,11 +749,19 @@ function scEmitSingbox(ctx) {
     if (allRules.length) {
         route.rules = (Array.isArray(route.rules) ? route.rules : []).concat(allRules);
     }
-    // sing-box 对引用了未定义 rule_set 的规则会直接 FATAL（rule-set not found）。
-    // 典型来源是 rule.ini 的 []GEOIP,CN —— 它转成 rule_set: [geoip-cn] 但 sing-box 1.12+
-    // 已删除内联 geoip，配置里没有该 rule_set 定义。剔除这类悬空规则，避免启动失败。
+    // Resolve GEOIP,CN before dropping references that have no definition.
     const definedRuleSets = new Set((Array.isArray(route.rule_set) ? route.rule_set : [])
         .map((rs) => rs && rs.tag).filter((t) => t != null));
+    if (opt.momo && !definedRuleSets.has(opt.geoipTag) && route.rules?.some((rule) => {
+        const refs = rule?.rule_set;
+        return Array.isArray(refs) ? refs.includes(opt.geoipTag) : refs === opt.geoipTag;
+    })) {
+        route.rule_set = [...(route.rule_set ?? []), {
+            type: 'remote', tag: opt.geoipTag, format: 'binary',
+            url: opt.geoipCnUrl, download_detour: 'DIRECT',
+        }];
+        definedRuleSets.add(opt.geoipTag);
+    }
     if (Array.isArray(route.rules)) {
         const before = route.rules.length;
         route.rules = route.rules.filter((rule) => {
@@ -771,6 +782,10 @@ function scEmitSingbox(ctx) {
     let config = { ...base, outbounds, route };
     if (opt.momo) {
         Object.assign(config, scMomoSkeleton(opt));
+        route.rules = [
+            { inbound: ['dns-in'], action: 'hijack-dns' },
+            ...(route.rules ?? []),
+        ];
         scInfo('已注入 momo 骨架（redirect-in/tproxy-in/tun-in/dns-in/fake-ip-dns-server/clash_api）');
     }
     return JSON.stringify(config, null, 2);
