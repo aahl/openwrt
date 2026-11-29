@@ -242,7 +242,10 @@ async function scFetchText(url, ttlSec, opt) {
         const hit = SC_CACHE.get(scCacheKey(url));
         if (typeof hit === 'string') return hit;
     }
-    const res = await $substore.http.get({ url, timeout: opt.timeout });
+    // $substore.http.get 底层走 Sub-Store 的 download()，它有自己的 resourceCache，
+    // 脚本自己的 noCache 绕不过它。用 URL 片段 #noCache=1 让底层也跳过缓存。
+    const fetchUrl = opt.noCache ? `${url}#noCache=1` : url;
+    const res = await $substore.http.get({ url: fetchUrl, timeout: opt.timeout });
     const status = res && res.statusCode;
     if (status && status >= 400) {
         throw new Error(`拉取 ${url} 失败：HTTP ${status}`);
