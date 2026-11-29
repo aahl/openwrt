@@ -196,7 +196,8 @@ function scParseOptions() {
         sub,
         collection: scPick(o, ['collection', 'col'], undefined),
         proxyUrl: scPick(o, ['proxyUrl', 'proxyURL', 'nodeUrl'], undefined),
-        noCache: scBool(scPick(o, ['noCache', 'nocache', 'no-cache'], false)),
+        noCache: scBool(scPick(realQuery, ['noCache', 'nocache', 'no-cache'], undefined)
+            || scPick(o, ['noCache', 'nocache', 'no-cache'], false)),
         includeUnsupportedProxy: scBool(scPick(
             o,
             ['includeUnsupportedProxy', 'include-unsupported-proxy'],
