@@ -382,12 +382,17 @@ async function scGetProxies(opt, platform) {
             // 统一取 Clash 内部格式（name/port 完整），再由各 emitter 转成目标平台。
             // 若直接用目标平台取 internal，拿到的是已转换过的 tag/server_port，
             // 再 produce 一次会因 name/port 缺失而产生 tag ...:undefined / server_port:null。
+            //
+            // 取节点阶段必须强制 include-unsupported-proxy=true：ClashMeta producer
+            // 会过滤 anytls+reality（dmit 的 MIOT 节点属于此类），这里若按 opt 过滤，
+            // 节点在取节点阶段就丢了，正则分组无从匹配。真正的平台过滤交给各 emitter
+            // 按目标平台执行（sing-box 支持 anytls+reality，mihomo 不支持）。
             const list = await produceArtifact({
                 type: c.type,
                 name: c.name,
                 platform: 'ClashMeta',
                 produceType: 'internal',
-                produceOpts: { 'include-unsupported-proxy': opt.includeUnsupportedProxy },
+                produceOpts: { 'include-unsupported-proxy': true },
             });
             if (Array.isArray(list)) return list;
         } catch (e) {
