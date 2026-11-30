@@ -240,7 +240,7 @@ function scParseOptions() {
             || scPick(o, ['geoipCnUrl'], 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geoip/cn.srs'),
         geositeTag: String(scPick(o, ['geositeTag'], 'geosite-cn')),
         geositeCnUrl: scPick(realQuery, ['geositeCnUrl'], scPick(o, ['geositeCnUrl'],
-            'https://ghrp.hacs.vip/raw/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs')),
+            'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/cn.srs')),
         timeout: Number(scPick(o, ['timeout'], 15000)) || 15000,
     };
 }
