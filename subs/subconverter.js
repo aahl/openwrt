@@ -31,6 +31,10 @@
  *     redirectPort=5140  tproxyPort=5141  dnsPort=1053  tunName=utun
  *     dnsServer=223.5.5.5  fakeIP=198.18.0.0/15  fakeIP6=fc00::/18
  *     fakeip=0         返回真实 IP；默认启用 FakeIP（与地址池参数 fakeIP 区分）
+ *     directDns=119.29.29.29  直连 UDP DNS 地址（优先于 dnsServer）
+ *     proxyDns=https://doh.pub/dns-query  代理 DoH；仅 fakeip=0 时可用
+ *     proxyDnsGroup=^(Google|YouTube)$  匹配 ruleset 组名的正则
+ *     proxyDnsDetour=🚀 节点选择  DoH 使用的已有出站标签
  *     clashPort=9090  clashSecret=
  *   includeUnsupportedProxy  可选，true=包含被平台过滤器排除的节点（如 anytls+reality）
  *   remote             可选，true=远程引用规则集（默认拉取后内联）
@@ -99,7 +103,7 @@ function scMomoSkeleton(opt) {
     const tproxyPort = port(opt.tproxyPort, 5141);
     const dnsPort = port(opt.dnsPort, 1053);
     const tunName = opt.tunName || 'utun';
-    const dnsServer = opt.dnsServer || '223.5.5.5';
+    const dnsServer = opt.directDns || opt.dnsServer || '223.5.5.5';
     const fakeIP = opt.fakeIP || '198.18.0.0/15';
     const fakeIP6 = opt.fakeIP6 || 'fc00::/18';
     const clashPort = port(opt.clashPort, 9090);
@@ -219,6 +223,10 @@ function scParseOptions() {
             || scPick(o, ['tunName', 'tun_name', 'tunIface'], undefined),
         dnsServer: scPick(realQuery, ['dnsServer', 'dns_server'], undefined)
             || scPick(o, ['dnsServer', 'dns_server'], undefined),
+        directDns: scPick(realQuery, ['directDns'], scPick(o, ['directDns'], undefined)),
+        proxyDns: scPick(realQuery, ['proxyDns'], scPick(o, ['proxyDns'], undefined)),
+        proxyDnsGroup: scPick(realQuery, ['proxyDnsGroup'], scPick(o, ['proxyDnsGroup'], undefined)),
+        proxyDnsDetour: scPick(realQuery, ['proxyDnsDetour'], scPick(o, ['proxyDnsDetour'], undefined)),
         fakeIpEnabled: scBool(scPick(realQuery, ['fakeip'], scPick(o, ['fakeip'], true))),
         fakeIP: scPick(realQuery, ['fakeIP', 'fake_ip'], undefined)
             || scPick(o, ['fakeIP', 'fake_ip'], undefined),
@@ -690,6 +698,31 @@ function scEmitQx(ctx) {
     return lines.join('\n');
 }
 
+async function scProxyDnsRule(loaded, opt) {
+    if (opt.target !== 'singbox' || !opt.momo || !(opt.proxyDns || opt.proxyDnsGroup || opt.proxyDnsDetour)) return;
+    if (opt.fakeIpEnabled || !opt.proxyDns || !opt.proxyDnsGroup || !opt.proxyDnsDetour) {
+        throw new Error('代理 DNS 需要 fakeip=0，并同时指定 proxyDns、proxyDnsGroup 和 proxyDnsDetour');
+    }
+    const group = new RegExp(opt.proxyDnsGroup);
+    const fields = { DOMAIN: 'domain', 'DOMAIN-SUFFIX': 'domain_suffix', 'DOMAIN-KEYWORD': 'domain_keyword' };
+    const domains = {};
+    for (const rs of loaded) {
+        if (!group.test(rs.group)) continue;
+        const lines = rs.remote ? scSplitLines(await scFetchText(rs.url, rs.interval, opt)) : rs.lines;
+        for (const line of lines) {
+            const rule = scParseRuleLine(line);
+            const field = rule && fields[rule.type];
+            if (field) (domains[field] ??= new Set()).add(rule.content);
+        }
+    }
+    if (!Object.keys(domains).length) throw new Error('proxyDnsGroup 未匹配到可用的域名规则');
+    return {
+        inbound: ['dns-in'],
+        ...Object.fromEntries(Object.entries(domains).map(([field, values]) => [field, [...values]])),
+        action: 'route', server: 'dns-proxy',
+    };
+}
+
 function scEmitSingbox(ctx) {
     const { groups, rules, finalPolicy, proxies, remoteRules, opt } = ctx;
     let base = {};
@@ -784,6 +817,23 @@ function scEmitSingbox(ctx) {
     let config = { ...base, outbounds, route };
     if (opt.momo) {
         Object.assign(config, scMomoSkeleton(opt));
+        if (ctx.proxyDnsRule) {
+            const endpoint = /^https:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([0-9]+))?(\/[^?#\s]*)?$/i.exec(opt.proxyDns);
+            if (!endpoint || (endpoint[2] && (+endpoint[2] < 1 || +endpoint[2] > 65535))) {
+                throw new Error('proxyDns 必须是有效的 HTTPS DoH 地址（不带查询参数或片段）');
+            }
+            if (!outbounds.some((outbound) => outbound.tag === opt.proxyDnsDetour)) {
+                throw new Error(`proxyDnsDetour 出站不存在：${opt.proxyDnsDetour}`);
+            }
+            config.dns.servers.push({
+                type: 'https', tag: 'dns-proxy', server: endpoint[1].replace(/^\[|\]$/g, ''),
+                server_port: endpoint[2] ? +endpoint[2] : 443, path: endpoint[3] || '/dns-query',
+                domain_resolver: 'dns-direct', detour: opt.proxyDnsDetour,
+            });
+            config.dns.rules.unshift(ctx.proxyDnsRule);
+            config.dns.final = 'dns-direct';
+            route.default_domain_resolver = 'dns-direct';
+        }
         route.rules = [
             { inbound: ['dns-in'], action: 'hijack-dns' },
             ...(route.rules ?? []),
@@ -818,6 +868,7 @@ async function scMain() {
     scInfo(`解析到 ${parsed.rulesets.length} 个 ruleset、${parsed.groups.length} 个 proxy group`);
 
     const loaded = await scLoadRulesets(parsed.rulesets, opt);
+    const proxyDnsRule = await scProxyDnsRule(loaded, opt);
     const platform = opt.target === 'mihomo' ? 'ClashMeta' : opt.target === 'qx' ? 'QX' : 'sing-box';
     const proxies = await scGetProxies(opt, platform);
     const groups = scResolveMembers(parsed.groups, proxies);
@@ -850,7 +901,7 @@ async function scMain() {
         loaded.filter((rs) => rs.remote).forEach((rs, i) => remoteRules.push(scRemoteRule(rs, opt.target, opt, i)));
     }
 
-    const ctx = { groups, rules, finalPolicy, proxies, remoteRules, opt };
+    const ctx = { groups, rules, finalPolicy, proxies, remoteRules, opt, proxyDnsRule };
     if (opt.target === 'mihomo') scSetOutput(scEmitMihomo(ctx));
     else if (opt.target === 'qx') scSetOutput(scEmitQx(ctx));
     else scSetOutput(scEmitSingbox(ctx));
