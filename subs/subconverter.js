@@ -29,17 +29,17 @@
  *                       （redirect-in/tproxy-in/tun-in/dns-in/fake-ip-dns-server/clash_api）
  *   以下为扁平参数，覆盖 momo 骨架默认值（momo=1 时生效）：
  *     redirectPort=5140  tproxyPort=5141  dnsPort=1053  tunName=utun
- *     dnsServer=223.5.5.5  fakeIP=198.18.0.0/15  fakeIP6=fc00::/18
+ *     fakeIP=198.18.0.0/15  fakeIP6=fc00::/18
  *     fakeip=0         返回真实 IP；默认启用 FakeIP（与地址池参数 fakeIP 区分）
- *     directDns=119.29.29.29  直连 UDP DNS 地址（优先于 dnsServer）
- *     proxyDns=https://doh.pub/dns-query  代理 DoH；仅 fakeip=0 时可用
- *     proxyDnsGroup=^(Google|YouTube)$  可选，匹配 ruleset 组名；省略时所有 dns-in 查询走 proxyDns
- *     proxyDnsDetour=🚀 节点选择  可选，DoH 使用的已有出站标签；省略时直连
+ *     directDns=127.0.0.1  直连 UDP DNS；未传时兼容旧 dnsServer 参数
+ *     proxyDns=https://1.1.1.1/dns-query  fakeip=0 时，geosite-cn 走直连 DNS，其余走 DoH
+ *     proxyDnsDetour=🚀 节点选择  可选；默认使用首条匹配 google.com 的纯域名路由，否则用 FINAL
  *     clashPort=9090  clashSecret=
  *   includeUnsupportedProxy  可选，true=包含被平台过滤器排除的节点（如 anytls+reality）
  *   remote             可选，true=远程引用规则集（默认拉取后内联）
  *   geoipTag / geositeTag  sing-box 的 geo 规则集 tag，默认 geoip-cn / geosite-cn
  *   geoipCnUrl         可选，覆盖 GEOIP,CN 使用的二进制 .srs 下载地址
+ *   geositeCnUrl       可选，覆盖 DNS 分流使用的 CN 域名规则集 .srs 下载地址
  *   timeout            可选，拉取超时毫秒，默认 15000
  *
  * 注意：这是「快捷脚本」，不要包成 function operator()，也不要在末尾 return。
@@ -103,7 +103,7 @@ function scMomoSkeleton(opt) {
     const tproxyPort = port(opt.tproxyPort, 5141);
     const dnsPort = port(opt.dnsPort, 1053);
     const tunName = opt.tunName || 'utun';
-    const dnsServer = opt.directDns || opt.dnsServer || '223.5.5.5';
+    const dnsServer = opt.directDns || opt.dnsServer || '127.0.0.1';
     const fakeIP = opt.fakeIP || '198.18.0.0/15';
     const fakeIP6 = opt.fakeIP6 || 'fc00::/18';
     const clashPort = port(opt.clashPort, 9090);
@@ -225,7 +225,6 @@ function scParseOptions() {
             || scPick(o, ['dnsServer', 'dns_server'], undefined),
         directDns: scPick(realQuery, ['directDns'], scPick(o, ['directDns'], undefined)),
         proxyDns: scPick(realQuery, ['proxyDns'], scPick(o, ['proxyDns'], undefined)),
-        proxyDnsGroup: scPick(realQuery, ['proxyDnsGroup'], scPick(o, ['proxyDnsGroup'], undefined)),
         proxyDnsDetour: scPick(realQuery, ['proxyDnsDetour'], scPick(o, ['proxyDnsDetour'], undefined)),
         fakeIpEnabled: scBool(scPick(realQuery, ['fakeip'], scPick(o, ['fakeip'], true))),
         fakeIP: scPick(realQuery, ['fakeIP', 'fake_ip'], undefined)
@@ -240,6 +239,8 @@ function scParseOptions() {
         geoipCnUrl: scPick(realQuery, ['geoipCnUrl'], undefined)
             || scPick(o, ['geoipCnUrl'], 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geoip/cn.srs'),
         geositeTag: String(scPick(o, ['geositeTag'], 'geosite-cn')),
+        geositeCnUrl: scPick(realQuery, ['geositeCnUrl'], scPick(o, ['geositeCnUrl'],
+            'https://ghrp.hacs.vip/raw/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs')),
         timeout: Number(scPick(o, ['timeout'], 15000)) || 15000,
     };
 }
@@ -698,30 +699,49 @@ function scEmitQx(ctx) {
     return lines.join('\n');
 }
 
-async function scProxyDnsRule(loaded, opt) {
-    if (opt.target !== 'singbox' || !opt.momo || !(opt.proxyDns || opt.proxyDnsGroup || opt.proxyDnsDetour)) return;
-    if (opt.fakeIpEnabled || !opt.proxyDns) {
-        throw new Error('代理 DNS 需要 fakeip=0，并指定 proxyDns');
-    }
-    if (!opt.proxyDnsGroup) return { inbound: ['dns-in'], action: 'route', server: 'dns-proxy' };
-    const group = new RegExp(opt.proxyDnsGroup);
-    const fields = { DOMAIN: 'domain', 'DOMAIN-SUFFIX': 'domain_suffix', 'DOMAIN-KEYWORD': 'domain_keyword' };
-    const domains = {};
-    for (const rs of loaded) {
-        if (!group.test(rs.group)) continue;
-        const lines = rs.remote ? scSplitLines(await scFetchText(rs.url, rs.interval, opt)) : rs.lines;
-        for (const line of lines) {
-            const rule = scParseRuleLine(line);
-            const field = rule && fields[rule.type];
-            if (field) (domains[field] ??= new Set()).add(rule.content);
+function scGoogleOutbound(route) {
+    const domain = 'google.com';
+    const matchers = new Set(['domain', 'domain_suffix', 'domain_keyword']);
+    for (const rule of route.rules ?? []) {
+        if (!rule?.outbound || (rule.action && rule.action !== 'route')) continue;
+        // DNS setup has only a domain, not the connection context or loaded rule sets.
+        if (Object.keys(rule).some((key) => key !== 'action' && key !== 'outbound' && !matchers.has(key))) continue;
+        const values = (key) => [].concat(rule[key] ?? []).map((value) => value.toLowerCase());
+        if (values('domain').includes(domain) ||
+            values('domain_suffix').some((suffix) => domain === suffix || domain.endsWith(suffix.startsWith('.') ? suffix : `.${suffix}`)) ||
+            values('domain_keyword').some((keyword) => keyword && domain.includes(keyword))) {
+            return rule.outbound;
         }
     }
-    if (!Object.keys(domains).length) throw new Error('proxyDnsGroup 未匹配到可用的域名规则');
-    return {
-        inbound: ['dns-in'],
-        ...Object.fromEntries(Object.entries(domains).map(([field, values]) => [field, [...values]])),
-        action: 'route', server: 'dns-proxy',
-    };
+    return route.final;
+}
+
+function scConfigureRealDns(config, opt, definedRuleSets) {
+    const endpoint = /^https:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([0-9]+))?(\/[^?#\s]*)?$/i
+        .exec(opt.proxyDns || 'https://1.1.1.1/dns-query');
+    if (!endpoint || (endpoint[2] && (+endpoint[2] < 1 || +endpoint[2] > 65535))) {
+        throw new Error('proxyDns 必须是有效的 HTTPS DoH 地址（不带查询参数或片段）');
+    }
+    const { dns, route, outbounds } = config;
+    const detour = opt.proxyDnsDetour || scGoogleOutbound(route);
+    if (!outbounds.some((outbound) => outbound.tag === detour)) {
+        throw new Error(`DoH 出站不存在：${detour}`);
+    }
+    if (!definedRuleSets.has(opt.geositeTag)) {
+        route.rule_set = [...(route.rule_set ?? []), {
+            type: 'remote', tag: opt.geositeTag, format: 'binary',
+            url: opt.geositeCnUrl, download_detour: 'DIRECT',
+        }];
+        definedRuleSets.add(opt.geositeTag);
+    }
+    dns.servers.push({
+        type: 'https', tag: 'dns-proxy', server: endpoint[1].replace(/^\[|\]$/g, ''),
+        server_port: endpoint[2] ? +endpoint[2] : 443, path: endpoint[3] || '/dns-query',
+        domain_resolver: 'dns-direct', detour,
+    });
+    dns.rules = [{ inbound: ['dns-in'], rule_set: [opt.geositeTag], action: 'route', server: 'dns-direct' }];
+    dns.final = 'dns-proxy';
+    route.default_domain_resolver = 'dns-direct';
 }
 
 function scEmitSingbox(ctx) {
@@ -798,6 +818,15 @@ function scEmitSingbox(ctx) {
         }];
         definedRuleSets.add(opt.geoipTag);
     }
+    route.final = finalPolicy || 'DIRECT';
+    const config = { ...base, outbounds, route };
+    if (opt.momo) {
+        Object.assign(config, scMomoSkeleton(opt));
+        if (opt.fakeIpEnabled && (opt.proxyDns || opt.proxyDnsDetour)) {
+            throw new Error('代理 DNS 需要 fakeip=0');
+        }
+        if (!opt.fakeIpEnabled) scConfigureRealDns(config, opt, definedRuleSets);
+    }
     if (Array.isArray(route.rules)) {
         const before = route.rules.length;
         route.rules = route.rules.filter((rule) => {
@@ -814,28 +843,7 @@ function scEmitSingbox(ctx) {
         const dropped = before - route.rules.length;
         if (dropped) scWarn(`sing-box：共剔除 ${dropped} 条引用未定义 rule_set 的规则`);
     }
-    route.final = finalPolicy || 'DIRECT';
-    let config = { ...base, outbounds, route };
     if (opt.momo) {
-        Object.assign(config, scMomoSkeleton(opt));
-        if (ctx.proxyDnsRule) {
-            const endpoint = /^https:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([0-9]+))?(\/[^?#\s]*)?$/i.exec(opt.proxyDns);
-            if (!endpoint || (endpoint[2] && (+endpoint[2] < 1 || +endpoint[2] > 65535))) {
-                throw new Error('proxyDns 必须是有效的 HTTPS DoH 地址（不带查询参数或片段）');
-            }
-            if (opt.proxyDnsDetour && !outbounds.some((outbound) => outbound.tag === opt.proxyDnsDetour)) {
-                throw new Error(`proxyDnsDetour 出站不存在：${opt.proxyDnsDetour}`);
-            }
-            config.dns.servers.push({
-                type: 'https', tag: 'dns-proxy', server: endpoint[1].replace(/^\[|\]$/g, ''),
-                server_port: endpoint[2] ? +endpoint[2] : 443, path: endpoint[3] || '/dns-query',
-                domain_resolver: 'dns-direct',
-                ...(opt.proxyDnsDetour ? { detour: opt.proxyDnsDetour } : {}),
-            });
-            config.dns.rules.splice(0, opt.proxyDnsGroup ? 0 : 1, ctx.proxyDnsRule);
-            config.dns.final = 'dns-direct';
-            route.default_domain_resolver = 'dns-direct';
-        }
         route.rules = [
             { inbound: ['dns-in'], action: 'hijack-dns' },
             ...(route.rules ?? []),
@@ -870,7 +878,6 @@ async function scMain() {
     scInfo(`解析到 ${parsed.rulesets.length} 个 ruleset、${parsed.groups.length} 个 proxy group`);
 
     const loaded = await scLoadRulesets(parsed.rulesets, opt);
-    const proxyDnsRule = await scProxyDnsRule(loaded, opt);
     const platform = opt.target === 'mihomo' ? 'ClashMeta' : opt.target === 'qx' ? 'QX' : 'sing-box';
     const proxies = await scGetProxies(opt, platform);
     const groups = scResolveMembers(parsed.groups, proxies);
@@ -903,7 +910,7 @@ async function scMain() {
         loaded.filter((rs) => rs.remote).forEach((rs, i) => remoteRules.push(scRemoteRule(rs, opt.target, opt, i)));
     }
 
-    const ctx = { groups, rules, finalPolicy, proxies, remoteRules, opt, proxyDnsRule };
+    const ctx = { groups, rules, finalPolicy, proxies, remoteRules, opt };
     if (opt.target === 'mihomo') scSetOutput(scEmitMihomo(ctx));
     else if (opt.target === 'qx') scSetOutput(scEmitQx(ctx));
     else scSetOutput(scEmitSingbox(ctx));
