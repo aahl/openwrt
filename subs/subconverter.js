@@ -33,8 +33,8 @@
  *     fakeip=0         返回真实 IP；默认启用 FakeIP（与地址池参数 fakeIP 区分）
  *     directDns=119.29.29.29  直连 UDP DNS 地址（优先于 dnsServer）
  *     proxyDns=https://doh.pub/dns-query  代理 DoH；仅 fakeip=0 时可用
- *     proxyDnsGroup=^(Google|YouTube)$  匹配 ruleset 组名的正则
- *     proxyDnsDetour=🚀 节点选择  DoH 使用的已有出站标签
+ *     proxyDnsGroup=^(Google|YouTube)$  可选，匹配 ruleset 组名；省略时所有 dns-in 查询走 proxyDns
+ *     proxyDnsDetour=🚀 节点选择  可选，DoH 使用的已有出站标签；省略时直连
  *     clashPort=9090  clashSecret=
  *   includeUnsupportedProxy  可选，true=包含被平台过滤器排除的节点（如 anytls+reality）
  *   remote             可选，true=远程引用规则集（默认拉取后内联）
@@ -700,9 +700,10 @@ function scEmitQx(ctx) {
 
 async function scProxyDnsRule(loaded, opt) {
     if (opt.target !== 'singbox' || !opt.momo || !(opt.proxyDns || opt.proxyDnsGroup || opt.proxyDnsDetour)) return;
-    if (opt.fakeIpEnabled || !opt.proxyDns || !opt.proxyDnsGroup || !opt.proxyDnsDetour) {
-        throw new Error('代理 DNS 需要 fakeip=0，并同时指定 proxyDns、proxyDnsGroup 和 proxyDnsDetour');
+    if (opt.fakeIpEnabled || !opt.proxyDns) {
+        throw new Error('代理 DNS 需要 fakeip=0，并指定 proxyDns');
     }
+    if (!opt.proxyDnsGroup) return { inbound: ['dns-in'], action: 'route', server: 'dns-proxy' };
     const group = new RegExp(opt.proxyDnsGroup);
     const fields = { DOMAIN: 'domain', 'DOMAIN-SUFFIX': 'domain_suffix', 'DOMAIN-KEYWORD': 'domain_keyword' };
     const domains = {};
@@ -822,15 +823,16 @@ function scEmitSingbox(ctx) {
             if (!endpoint || (endpoint[2] && (+endpoint[2] < 1 || +endpoint[2] > 65535))) {
                 throw new Error('proxyDns 必须是有效的 HTTPS DoH 地址（不带查询参数或片段）');
             }
-            if (!outbounds.some((outbound) => outbound.tag === opt.proxyDnsDetour)) {
+            if (opt.proxyDnsDetour && !outbounds.some((outbound) => outbound.tag === opt.proxyDnsDetour)) {
                 throw new Error(`proxyDnsDetour 出站不存在：${opt.proxyDnsDetour}`);
             }
             config.dns.servers.push({
                 type: 'https', tag: 'dns-proxy', server: endpoint[1].replace(/^\[|\]$/g, ''),
                 server_port: endpoint[2] ? +endpoint[2] : 443, path: endpoint[3] || '/dns-query',
-                domain_resolver: 'dns-direct', detour: opt.proxyDnsDetour,
+                domain_resolver: 'dns-direct',
+                ...(opt.proxyDnsDetour ? { detour: opt.proxyDnsDetour } : {}),
             });
-            config.dns.rules.unshift(ctx.proxyDnsRule);
+            config.dns.rules.splice(0, opt.proxyDnsGroup ? 0 : 1, ctx.proxyDnsRule);
             config.dns.final = 'dns-direct';
             route.default_domain_resolver = 'dns-direct';
         }
