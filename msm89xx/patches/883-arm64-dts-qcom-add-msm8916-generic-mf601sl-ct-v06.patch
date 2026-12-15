@@ -1,0 +1,295 @@
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/msm8916-generic-mf601sl-ct-v06.dts
+@@ -0,0 +1,292 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MF601SL_CT_V06 — generic 3-SIM battery MiFi (UQ160C / MF330-4G),
++ * Qualcomm MSM8916, 512 MB LPDDR3, 4 GB eMMC.
++ *
++ * Hardware facts recovered from the stock Android 4.4.4 firmware
++ * (eng.richal.20230523) stock DTB and /sys/kernel/debug/gpio:
++ *   - SIM switch lines match JZ02 verbatim:
++ *       sim1_switch_gpio  GPIO22
++ *       sim2_switch_gpio  GPIO23
++ *       sim3_switch_gpio  GPIO1
++ *       sim_hotdet_gpio   GPIO20  (re-announce pulse)
++ *     Driven by base-files/etc/init.d/sim-select (uci set sim.slot=1|2|3).
++ *   - Six active-high status LEDs on TLMM:
++ *       red=114, red_sec=115, green=31, green_sec=9, blue=7, blue_sec=6
++ *   - Stock gpio-keys: key_f2=GPIO37 (active-high), key_f3=GPIO107 (active-low)
++ *   - Battery pack label: 2100 mAh / 7.96 Wh / 4.35 V max charge
++ */
++
++/dts-v1/;
++
++#include "msm8916-ufi.dtsi"
++
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/linux-event-codes.h>
++#include <dt-bindings/leds/common.h>
++
++/ {
++	model = "MF601SL CT V06 4G LTE MiFi";
++	compatible = "mf601sl-ct-v06,generic", "qcom,msm8916";
++
++	/*
++	 * 2100 mAh 4.35 V LiPo cell, per the pack label (7.96 Wh). The stock
++	 * Android DT carries a generic "palladium_1500mah" profile (4.2 V /
++	 * 1500 mAh) that does not match the hardware. Use the 4.35 V scaled
++	 * OCV curve (same approach as JZ02) so voltage-mode BMS reports
++	 * sensible state-of-charge.
++	 */
++	battery: battery {
++		compatible = "simple-battery";
++		device-chemistry = "lithium-ion-polymer";
++
++		voltage-min-design-microvolt = <3350000>;
++		/* 4.40 V design max leaves headroom for charger tolerance;
++		 * actual charge limit stays at 4.35 V. */
++		voltage-max-design-microvolt = <4400000>;
++		charge-full-design-microamp-hours = <2100000>;
++		energy-full-design-microwatt-hours = <7960000>;
++
++		charge-term-current-microamp = <100000>;
++		constant-charge-current-max-microamp = <1000000>;
++		constant-charge-voltage-max-microvolt = <4350000>;
++
++		factory-internal-resistance-micro-ohms = <140000>;
++
++		ocv-capacity-celsius = <(-20) 0 25 40 60>;
++
++		/* -20 C */
++		ocv-capacity-table-0 =
++			<4300000 100>, <4264000 95>, <4223000 90>, <4181000 85>,
++			<4140000 80>, <4062000 75>, <4010000 70>, <3960000 65>,
++			<3915000 60>, <3895000 55>, <3882000 50>, <3869000 45>,
++			<3856000 40>, <3831000 35>, <3807000 30>, <3783000 25>,
++			<3742000 20>, <3671000 16>, <3627000 13>, <3603000 11>,
++			<3591000 10>, <3564000 9>, <3552000 8>, <3516000 7>,
++			<3481000 6>, <3457000 5>, <3421000 4>, <3398000 3>,
++			<3374000 2>, <3362000 1>, <3350000 0>;
++
++		/* 0 C */
++		ocv-capacity-table-1 =
++			<4300000 100>, <4270000 95>, <4229000 90>, <4199000 85>,
++			<4148000 80>, <4109000 75>, <4061000 70>, <4006000 65>,
++			<3976000 60>, <3928000 55>, <3896000 50>, <3871000 45>,
++			<3856000 40>, <3831000 35>, <3807000 30>, <3783000 25>,
++			<3742000 20>, <3671000 16>, <3627000 13>, <3603000 11>,
++			<3591000 10>, <3564000 9>, <3552000 8>, <3516000 7>,
++			<3481000 6>, <3457000 5>, <3421000 4>, <3398000 3>,
++			<3374000 2>, <3362000 1>, <3350000 0>;
++
++		/* 25 C */
++		ocv-capacity-table-2 =
++			<4300000 100>, <4270000 95>, <4229000 90>, <4199000 85>,
++			<4148000 80>, <4109000 75>, <4061000 70>, <4006000 65>,
++			<3976000 60>, <3928000 55>, <3896000 50>, <3871000 45>,
++			<3856000 40>, <3831000 35>, <3807000 30>, <3783000 25>,
++			<3742000 20>, <3671000 16>, <3627000 13>, <3603000 11>,
++			<3591000 10>, <3564000 9>, <3552000 8>, <3516000 7>,
++			<3481000 6>, <3457000 5>, <3421000 4>, <3398000 3>,
++			<3374000 2>, <3362000 1>, <3350000 0>;
++
++		/* 40 C */
++		ocv-capacity-table-3 =
++			<4300000 100>, <4270000 95>, <4229000 90>, <4199000 85>,
++			<4148000 80>, <4109000 75>, <4061000 70>, <4006000 65>,
++			<3976000 60>, <3928000 55>, <3896000 50>, <3871000 45>,
++			<3856000 40>, <3831000 35>, <3807000 30>, <3783000 25>,
++			<3742000 20>, <3671000 16>, <3627000 13>, <3603000 11>,
++			<3591000 10>, <3564000 9>, <3552000 8>, <3516000 7>,
++			<3481000 6>, <3457000 5>, <3421000 4>, <3398000 3>,
++			<3374000 2>, <3362000 1>, <3350000 0>;
++
++		/* 60 C */
++		ocv-capacity-table-4 =
++			<4299000 100>, <4270000 95>, <4229000 90>, <4199000 85>,
++			<4148000 80>, <4109000 75>, <4061000 70>, <4006000 65>,
++			<3976000 60>, <3928000 55>, <3896000 50>, <3871000 45>,
++			<3856000 40>, <3831000 35>, <3807000 30>, <3783000 25>,
++			<3742000 20>, <3671000 16>, <3627000 13>, <3603000 11>,
++			<3591000 10>, <3564000 9>, <3552000 8>, <3516000 7>,
++			<3481000 6>, <3457000 5>, <3421000 4>, <3398000 3>,
++			<3374000 2>, <3362000 1>, <3350000 0>;
++	};
++};
++
++/* Persistent kernel log (ramoops) — same region as every other board. */
++&reserved_memory {
++	ramoops@8db00000 {
++		compatible = "ramoops";
++		reg = <0x0 0x8db00000 0x0 0x00100000>;
++		record-size = <0x00040000>;
++		console-size = <0x00040000>;
++		pmsg-size = <0x00040000>;
++		ecc-size = <16>;
++	};
++};
++
++/*
++ * Six active-high status LEDs from the stock DTB (physical icon mapping
++ * to be verified on live hardware), plus the four SIM switch control lines
++ * kept with their exact stock names for base-files/etc/init.d/sim-select.
++ */
++&{/leds} {
++	/delete-node/ led-r;
++	/delete-node/ led-g;
++	/delete-node/ led-b;
++
++	led-red {
++		label = "red:status";
++		gpios = <&tlmm 114 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++
++	led-red-sec {
++		label = "red:sec";
++		gpios = <&tlmm 115 GPIO_ACTIVE_HIGH>;
++		default-state = "on";
++		retain-state-suspended;
++	};
++
++	led-green {
++		label = "green:status";
++		gpios = <&tlmm 31 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++
++	led-green-sec {
++		label = "green:sec";
++		gpios = <&tlmm 9 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++
++	led-blue {
++		label = "blue:status";
++		gpios = <&tlmm 7 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++
++	led-blue-sec {
++		label = "blue:sec";
++		gpios = <&tlmm 6 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++
++	/*
++	 * SIM switch lines. Keep the exact stock labels so userspace
++	 * (etc/init.d/sim-select) can toggle them via /sys/class/leds/.
++	 */
++	led-sim1 {
++		label = "sim1_switch_gpio";
++		gpios = <&tlmm 22 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++
++	led-sim2 {
++		label = "sim2_switch_gpio";
++		gpios = <&tlmm 23 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++
++	led-sim3 {
++		label = "sim3_switch_gpio";
++		gpios = <&tlmm 1 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++
++	led-sim-hotdet {
++		label = "sim_hotdet_gpio";
++		gpios = <&tlmm 20 GPIO_ACTIVE_HIGH>;
++		default-state = "off";
++		retain-state-suspended;
++	};
++};
++
++&gpio_leds_default {
++	pins = "gpio1", "gpio6", "gpio7", "gpio9", "gpio20",
++	       "gpio22", "gpio23", "gpio31", "gpio114", "gpio115";
++};
++
++/*
++ * Stock gpio-keys:
++ *   key_f2: GPIO37 (active-high, pull-down) -> KEY_RESTART
++ *   key_f3: GPIO107 (active-low, pull-up)   -> KEY_POWER
++ */
++&button_restart {
++	gpios = <&tlmm 37 GPIO_ACTIVE_HIGH>;
++};
++
++&button_default {
++	pins = "gpio37";
++	bias-pull-down;
++};
++
++&{/gpio-keys} {
++	key-power {
++		label = "Power";
++		linux,code = <KEY_POWER>;
++		gpios = <&tlmm 107 GPIO_ACTIVE_LOW>;
++		wakeup-source;
++
++		pinctrl-0 = <&key_power_default>;
++		pinctrl-names = "default";
++	};
++};
++
++&tlmm {
++	key_power_default: key-power-default-state {
++		pins = "gpio107";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++};
++
++/*
++ * PM8916 linear charger + VM-BMS. pm8916_usbin conflicts with
++ * pm8916_charger over SPMI 0x1300 / usb_vbus IRQ, so disable it and
++ * route USB extcon through pm8916_charger.
++ */
++&pm8916_usbin {
++	status = "disabled";
++};
++
++&pm8916_charger {
++	monitored-battery = <&battery>;
++
++	qcom,fast-charge-safe-voltage = <4350000>;
++	qcom,fast-charge-safe-current = <1000000>;
++
++	status = "okay";
++};
++
++&pm8916_bms {
++	monitored-battery = <&battery>;
++	power-supplies = <&pm8916_charger>;
++
++	status = "okay";
++};
++
++&usb {
++	dr_mode = "peripheral";
++	extcon = <&pm8916_charger>;
++};
++
++&usb_hs_phy {
++	extcon = <&pm8916_charger>;
++};
++
++/*
++ * Hold the modem A2 power rail on to prevent bam-dmux SSR crash loops
++ * when BAM channels go idle.
++ */
++&bam_dmux {
++	qcom,a2-pin;
++};

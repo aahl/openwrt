@@ -11,12 +11,12 @@
 # Configure with:  uci set sim.slot=3 && uci commit sim
 # (1 = embedded, 2 = second, 3 = external; default 3)
 #
-# BOARDS: jz02 (the three SIM switch lines exist only there)
+# BOARDS: jz02, mf601sl-ct-v06 (three SIM switch lines: GPIO22/23/1 + hotdet GPIO20)
 
 START=20
 
 # Every board installs S20sim-select; exit before touching uci elsewhere.
-grep -q "jz02,generic" /proc/device-tree/compatible 2>/dev/null || exit 0
+grep -qE "jz02,generic|mf601sl-ct-v06,generic" /proc/device-tree/compatible 2>/dev/null || exit 0
 
 start() {
 	local slot L

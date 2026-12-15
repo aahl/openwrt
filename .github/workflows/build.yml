@@ -29,6 +29,7 @@ on:
           - jz0145
           - mifid
           - jz08c-v50
+          - mf601sl-ct-v06
 
 env:
   UPLOAD_FIRMWARE: true
