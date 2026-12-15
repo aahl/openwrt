@@ -1,23 +1,27 @@
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/msm8916-generic-mf601sl-ct-v06.dts
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MF601SL_CT_V06 — generic 3-SIM battery MiFi (UQ160C / MF330-4G),
 + * Qualcomm MSM8916, 512 MB LPDDR3, 4 GB eMMC.
 + *
-+ * Hardware facts recovered from the stock Android 4.4.4 firmware
-+ * (eng.richal.20230523) stock DTB and /sys/kernel/debug/gpio:
++ * Hardware facts verified against the stock Android 4.4.4 firmware
++ * (eng.richal.20230523) stock DTB and live hardware testing (2026-12-15):
 + *   - SIM switch lines match JZ02 verbatim:
-+ *       sim1_switch_gpio  GPIO22
-+ *       sim2_switch_gpio  GPIO23
-+ *       sim3_switch_gpio  GPIO1
-+ *       sim_hotdet_gpio   GPIO20  (re-announce pulse)
-+ *     Driven by base-files/etc/init.d/sim-select (uci set sim.slot=1|2|3).
-+ *   - Six active-high status LEDs on TLMM:
-+ *       red=114, red_sec=115, green=31, green_sec=9, blue=7, blue_sec=6
-+ *   - Stock gpio-keys: key_f2=GPIO37 (active-high), key_f3=GPIO107 (active-low)
-+ *   - Battery pack label: 2100 mAh / 7.96 Wh / 4.35 V max charge
++ *       sim1_switch_gpio  GPIO22  embedded / solder SIM (tested: CT 46011)
++ *       sim2_switch_gpio  GPIO23  second SIM
++ *       sim3_switch_gpio  GPIO1   third SIM
++ *       sim_hotdet_gpio   GPIO20  re-announce pulse
++ *     Driven by base-files/etc/init.d/sim-select.
++ *   - Status LEDs verified by physically toggling each GPIO:
++ *       battery  green GPIO114   red GPIO115
++ *       network  green GPIO31    red GPIO9
++ *       wi-fi    green GPIO7     red GPIO6 (unpopulated placeholder)
++ *   - Side power button is PMIC pm8941_pwrkey (IRQ 28); reset pinhole is
++ *     hardware-only (EDL entry), GPIO37/GPIO107 produce no events.
++ *   - Wi-Fi: WCN3620 (2.4 GHz only, WCNSS Version 1.5 1.2).
++ *   - Battery pack label: 2100 mAh / 7.96 Wh / 4.35 V max charge.
 + */
 +
 +/dts-v1/;
@@ -25,7 +29,6 @@
 +#include "msm8916-ufi.dtsi"
 +
 +#include <dt-bindings/gpio/gpio.h>
-+#include <dt-bindings/input/linux-event-codes.h>
 +#include <dt-bindings/leds/common.h>
 +
 +/ {
@@ -128,52 +131,61 @@
 +};
 +
 +/*
-+ * Six active-high status LEDs from the stock DTB (physical icon mapping
-+ * to be verified on live hardware), plus the four SIM switch control lines
-+ * kept with their exact stock names for base-files/etc/init.d/sim-select.
++ * Status LEDs aligned to the physical icons verified on live hardware, so
++ * battery-led-monitor (green:bat/red:bat), modem-led-monitor
++ * (green:wan/red:wan), wifi-led-monitor (green:wlan/red:wlan) and diag.sh
++ * drive the right lamps automatically.
 + */
 +&{/leds} {
 +	/delete-node/ led-r;
 +	/delete-node/ led-g;
 +	/delete-node/ led-b;
 +
-+	led-red {
-+		label = "red:status";
++	led-bat-green {
++		label = "green:bat";
 +		gpios = <&tlmm 114 GPIO_ACTIVE_HIGH>;
 +		default-state = "off";
 +		retain-state-suspended;
 +	};
 +
-+	led-red-sec {
-+		label = "red:sec";
++	led-bat-red {
++		label = "red:bat";
 +		gpios = <&tlmm 115 GPIO_ACTIVE_HIGH>;
-+		default-state = "on";
++		default-state = "off";
 +		retain-state-suspended;
 +	};
 +
-+	led-green {
-+		label = "green:status";
++	led-wan-green {
++		function = LED_FUNCTION_WAN;
++		color = <LED_COLOR_ID_GREEN>;
 +		gpios = <&tlmm 31 GPIO_ACTIVE_HIGH>;
 +		default-state = "off";
 +		retain-state-suspended;
 +	};
 +
-+	led-green-sec {
-+		label = "green:sec";
++	led-wan-red {
++		function = LED_FUNCTION_WAN;
++		color = <LED_COLOR_ID_RED>;
 +		gpios = <&tlmm 9 GPIO_ACTIVE_HIGH>;
 +		default-state = "off";
 +		retain-state-suspended;
 +	};
 +
-+	led-blue {
-+		label = "blue:status";
++	led-wlan-green {
++		function = LED_FUNCTION_WLAN;
++		color = <LED_COLOR_ID_GREEN>;
 +		gpios = <&tlmm 7 GPIO_ACTIVE_HIGH>;
 +		default-state = "off";
 +		retain-state-suspended;
 +	};
 +
-+	led-blue-sec {
-+		label = "blue:sec";
++	/*
++	 * GPIO6 is unpopulated on this PCB, kept as red:wlan placeholder so
++	 * wifi-led-monitor does not fall back to another lamp.
++	 */
++	led-wlan-red {
++		function = LED_FUNCTION_WLAN;
++		color = <LED_COLOR_ID_RED>;
 +		gpios = <&tlmm 6 GPIO_ACTIVE_HIGH>;
 +		default-state = "off";
 +		retain-state-suspended;
@@ -218,38 +230,12 @@
 +};
 +
 +/*
-+ * Stock gpio-keys:
-+ *   key_f2: GPIO37 (active-high, pull-down) -> KEY_RESTART
-+ *   key_f3: GPIO107 (active-low, pull-up)   -> KEY_POWER
++ * Buttons: verified on live hardware (2026-12-15) that the side power key
++ * is PMIC pm8941_pwrkey and the reset pinhole is hardware-only (EDL entry).
++ * Stock GPIO37/GPIO107 produce no events; disable the inherited node.
 + */
 +&button_restart {
-+	gpios = <&tlmm 37 GPIO_ACTIVE_HIGH>;
-+};
-+
-+&button_default {
-+	pins = "gpio37";
-+	bias-pull-down;
-+};
-+
-+&{/gpio-keys} {
-+	key-power {
-+		label = "Power";
-+		linux,code = <KEY_POWER>;
-+		gpios = <&tlmm 107 GPIO_ACTIVE_LOW>;
-+		wakeup-source;
-+
-+		pinctrl-0 = <&key_power_default>;
-+		pinctrl-names = "default";
-+	};
-+};
-+
-+&tlmm {
-+	key_power_default: key-power-default-state {
-+		pins = "gpio107";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-pull-up;
-+	};
++	status = "disabled";
 +};
 +
 +/*

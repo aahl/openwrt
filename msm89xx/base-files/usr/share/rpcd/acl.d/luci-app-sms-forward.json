@@ -1,0 +1,11 @@
+{
+	"luci-app-sms-forward": {
+		"description": "Grant UCI access for SMS forwarder",
+		"read": {
+			"uci": [ "sms-forward" ]
+		},
+		"write": {
+			"uci": [ "sms-forward" ]
+		}
+	}
+}

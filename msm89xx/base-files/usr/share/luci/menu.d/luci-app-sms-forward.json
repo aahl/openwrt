@@ -1,0 +1,14 @@
+{
+	"admin/services/sms-forward": {
+		"title": "短信转发",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "sms-forward"
+		},
+		"depends": {
+			"acl": [ "luci-app-sms-forward" ],
+			"uci": { "sms-forward": true }
+		}
+	}
+}

@@ -1,0 +1,112 @@
+#!/bin/sh
+# Lightweight ModemManager SMS -> WeCom (企业微信) robot webhook forwarder.
+# Configured via /etc/config/sms-forward (accepts either a webhook key or full URL).
+
+SENT_FILE="/etc/sms-forward.sent"
+
+log() {
+	logger -t sms-forward "$*"
+}
+
+resolve_webhook() {
+	local raw="$1"
+	case "$raw" in
+		http://*|https://*) printf '%s' "$raw" ;;
+		*) printf 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=%s' "$raw" ;;
+	esac
+}
+
+already_sent() {
+	[ -f "$SENT_FILE" ] && grep -qxF "$1" "$SENT_FILE"
+}
+
+mark_sent() {
+	printf '%s\n' "$1" >> "$SENT_FILE"
+	# Keep only the most recent 200 entries to bound flash usage.
+	if [ "$(wc -l < "$SENT_FILE" 2>/dev/null || echo 0)" -gt 200 ]; then
+		tail -n 200 "$SENT_FILE" > "${SENT_FILE}.tmp" && mv "${SENT_FILE}.tmp" "$SENT_FILE"
+	fi
+}
+
+forward_one() {
+	local sms_id="$1" webhook_url="$2" dev_name="$3" del_after="$4"
+	local kv state number ts text sig msg payload resp
+
+	kv="$(mmcli -m any -s "$sms_id" --output-keyvalue 2>/dev/null)" || return 0
+	state="$(printf '%s\n' "$kv" | sed -n 's/^sms\.properties\.state[[:space:]]*:[[:space:]]*//p' | head -n 1)"
+	[ "$state" = "received" ] || return 0
+
+	number="$(printf '%s\n' "$kv" | sed -n 's/^sms\.content\.number[[:space:]]*:[[:space:]]*//p' | head -n 1)"
+	ts="$(printf '%s\n' "$kv" | sed -n 's/^sms\.properties\.timestamp[[:space:]]*:[[:space:]]*//p' | head -n 1)"
+	text="$(printf '%s\n' "$kv" | sed -n 's/^sms\.content\.text[[:space:]]*:[[:space:]]*//p')"
+	[ -n "$text" ] || return 0
+
+	sig="$(printf '%s|%s|%s' "$number" "$ts" "$text" | md5sum | awk '{print $1}')"
+	if already_sent "$sig"; then
+		return 0
+	fi
+
+	msg="[${dev_name}] 新短信
+发件人: ${number:-未知}
+时间: ${ts:-未知}
+内容:
+${text}"
+
+	payload="$(jq -nc --arg content "$msg" '{msgtype:"text",text:{content:$content}}')" || {
+		log "jq failed to encode SMS $sms_id"
+		return 1
+	}
+
+	resp="$(curl -fsS --connect-timeout 10 --max-time 20 \
+		-H 'Content-Type: application/json' \
+		-d "$payload" "$webhook_url" 2>&1)" || {
+		log "webhook post failed for SMS $sms_id: $resp"
+		return 1
+	}
+
+	if printf '%s' "$resp" | grep -q '"errcode"[[:space:]]*:[[:space:]]*0'; then
+		log "forwarded SMS $sms_id from ${number:-unknown}"
+		mark_sent "$sig"
+		if [ "$del_after" = "1" ]; then
+			mmcli -m any --messaging-delete-sms="$sms_id" >/dev/null 2>&1 \
+				&& log "deleted SMS $sms_id after forwarding"
+		fi
+	else
+		log "webhook returned error for SMS $sms_id: $resp"
+		return 1
+	fi
+}
+
+main_loop() {
+	local enabled raw_webhook webhook_url dev_name interval del_after ids id
+
+	enabled="$(uci -q get sms-forward.main.enabled 2>/dev/null)"
+	raw_webhook="$(uci -q get sms-forward.main.webhook 2>/dev/null)"
+	dev_name="$(uci -q get sms-forward.main.device_name 2>/dev/null)"
+	interval="$(uci -q get sms-forward.main.poll_interval 2>/dev/null)"
+	del_after="$(uci -q get sms-forward.main.delete_after 2>/dev/null)"
+
+	[ "$enabled" = "1" ] || exit 0
+	[ -n "$raw_webhook" ] || {
+		log "webhook key/URL is empty; exiting"
+		exit 0
+	}
+	[ -n "$dev_name" ] || dev_name="MiFi"
+	case "$interval" in
+		''|*[!0-9]*) interval=15 ;;
+	esac
+	[ "$interval" -ge 5 ] || interval=5
+
+	webhook_url="$(resolve_webhook "$raw_webhook")"
+	log "started (interval=${interval}s, delete_after=${del_after:-0})"
+
+	while true; do
+		ids="$(mmcli -m any --messaging-list-sms 2>/dev/null | sed -n 's#.*/SMS/\([0-9][0-9]*\).*#\1#p')"
+		for id in $ids; do
+			forward_one "$id" "$webhook_url" "$dev_name" "$del_after"
+		done
+		sleep "$interval"
+	done
+}
+
+main_loop

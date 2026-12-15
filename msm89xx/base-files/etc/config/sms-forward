@@ -1,0 +1,6 @@
+config sms-forward 'main'
+	option enabled '0'
+	option webhook ''
+	option device_name 'MiFi'
+	option poll_interval '15'
+	option delete_after '0'
