@@ -9,6 +9,9 @@ name: Board Build
 # is signed with that throwaway key, so `apk add` from the published feed fails.
 
 on:
+  push:
+    branches:
+      - 'akbar/msm8916'
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:
@@ -28,14 +31,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: board-build-${{ github.event.pull_request.number || github.ref_name }}
+  group: board-build-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   pick:
     name: Pick boards
     runs-on: ubuntu-24.04
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'board-build')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'board-build')
     outputs:
       devices: ${{ steps.pick.outputs.devices }}
       reason: ${{ steps.pick.outputs.reason }}
@@ -56,6 +59,9 @@ jobs:
           if [ -n "$DEVICE" ]; then
             LIST="\"$DEVICE\""
             REASON="dispatch: $DEVICE"
+          elif [ "$EVENT" = "push" ]; then
+            LIST='"mf601sl-ct-v06"'
+            REASON="push: mf601sl-ct-v06"
           elif [ "$EVENT" = "pull_request" ]; then
             git fetch -q --no-tags origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
             changed=$(git diff --name-only "origin/$BASE...HEAD" -- diffconfigs |
