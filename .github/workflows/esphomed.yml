@@ -1,0 +1,93 @@
+name: esphomed
+
+on:
+  push:
+    paths:
+      - 'esphomed/**'
+      - '.github/workflows/esphomed.yml'
+  pull_request:
+    paths:
+      - 'esphomed/**'
+      - '.github/workflows/esphomed.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test & Build
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: esphomed
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: esphomed/go.mod
+          cache-dependency-path: esphomed/go.sum
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify formatting & vet
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Build binaries
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME:-dev}"
+          VERSION="${VERSION#esphomed-v}"
+          VERSION="${VERSION#v}"
+          COMMIT="${GITHUB_SHA::8}"
+          DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-s -w -X github.com/aahl/openwrt/esphomed/internal/buildinfo.Version=${VERSION} -X github.com/aahl/openwrt/esphomed/internal/buildinfo.Commit=${COMMIT} -X github.com/aahl/openwrt/esphomed/internal/buildinfo.Date=${DATE}"
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$LDFLAGS" -o dist/esphomed-linux-arm64 ./cmd/esphomed
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o dist/esphomed-linux-amd64 ./cmd/esphomed
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags "$LDFLAGS" -o dist/esphomed-linux-armv7 ./cmd/esphomed
+          (cd dist && sha256sum esphomed-linux-* > SHA256SUMS)
+          ls -lh dist
+
+      - name: Interop test with aioesphomeapi (Noise)
+        run: |
+          set -euo pipefail
+          python3 -m pip install aioesphomeapi==46.35.1 pyyaml==6.0.5
+          ./dist/esphomed-linux-amd64 -config tests/testdata/config.yaml -log-level info &
+          PID=$!
+          trap 'kill $PID 2>/dev/null || true' EXIT
+          READY=0
+          for i in $(seq 1 50); do
+            if ! kill -0 "$PID" 2>/dev/null; then
+              echo "esphomed exited before becoming ready" >&2
+              exit 1
+            fi
+            if python3 -c "import socket; s=socket.create_connection(('127.0.0.1',16053),0.2); s.close()" 2>/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 0.2
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "esphomed did not listen on 127.0.0.1:16053" >&2
+            exit 1
+          fi
+          python3 tests/interop.py --config tests/testdata/config.yaml --address 127.0.0.1:16053
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: esphomed-binaries
+          path: esphomed/dist/
+          if-no-files-found: error

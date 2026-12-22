@@ -1,0 +1,15 @@
+listen: 0.0.0.0:6053
+name: mf601sl
+friendly_name: MF601SL MiFi
+encryption_key: "<base64 of 32 random bytes>"
+mac: 02:00:A1:80:84:97
+model: MF601SL CT V06
+manufacturer: ESPhomED
+esphome_version: "2026.12.2"
+project_name: aahl.esphomed
+project_version: "0.1.0"
+interval: 15s
+# wifi_interface: phy0-ap0   # optional; auto-detect AP interface when omitted
+wwan_interface: wwan0
+modem_qmi: /dev/wwan0qmi0
+sys_root: /
