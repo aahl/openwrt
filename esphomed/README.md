@@ -10,12 +10,14 @@ hardware or ESPHome YAML.
 - Noise encryption (`Noise_NNpsk0_25519_ChaChaPoly_SHA256`, ESPHome API 1.20)
 - Native ESPHome API subset:
   - Hello / DeviceInfo / DeviceCapabilities
-  - ListEntities (sensor, binary_sensor, text_sensor)
+  - ListEntities (sensor, binary_sensor, text_sensor, button)
   - SubscribeStates with push updates
+  - ButtonCommand for restart buttons
   - Ping / Disconnect
 - Collectors for:
   - system: uptime, load, memory, overlay usage, CPU/modem temperature
   - battery: capacity, voltage, temperature, charging
+  - buttons: restart system, restart WiFi (host commands configurable)
   - modem: ModemManager (`mmcli`) operator/network/signal quality, QMI
     (`qmicli --nas-get-signal-info`) RSSI/RSRP/RSRQ/SINR, WWAN IPv4, default
     route, counters
@@ -106,6 +108,12 @@ default on OpenWrt.
 | wwan_connected | 1201 | binary_sensor |
 | wifi_ap_up | 1202 | binary_sensor |
 | charging | 1203 | binary_sensor |
+| restart_system | 1301 | button |
+| restart_wifi | 1302 | button |
+
+The buttons run `restart_system_command` (default `sync && reboot`) and
+`restart_wifi_command` (default `wifi down; sleep 2; rmmod wcn36xx 2>/dev/null || true; sleep 1; modprobe wcn36xx 2>/dev/null || true; sleep 2; wifi up`) via `/bin/sh -c`.
+Both can be overridden in `config.yaml`.
 
 ## Protocol notes
 

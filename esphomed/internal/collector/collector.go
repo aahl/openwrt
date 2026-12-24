@@ -10,11 +10,14 @@ import (
 
 // Config controls data collection paths and interval.
 type Config struct {
-	Interval      time.Duration
-	SysRoot       string
-	WifiInterface string
-	WWANInterface string
-	ModemQMI      string
+	Interval             time.Duration
+	SysRoot              string
+	WifiInterface        string
+	WWANInterface        string
+	ModemQMI             string
+	RestartSystemCommand string
+	RestartWifiCommand   string
+	RunCommand           func(ctx context.Context, command string) error `yaml:"-"`
 }
 
 // Collector polls host state and pushes it into the entity registry.
@@ -38,6 +41,15 @@ func New(cfg Config, logger *slog.Logger) *Collector {
 	}
 	if cfg.ModemQMI == "" {
 		cfg.ModemQMI = "/dev/wwan0qmi0"
+	}
+	if cfg.RestartSystemCommand == "" {
+		cfg.RestartSystemCommand = "sync && reboot"
+	}
+	if cfg.RestartWifiCommand == "" {
+		cfg.RestartWifiCommand = "wifi down; sleep 2; rmmod wcn36xx 2>/dev/null || true; sleep 1; modprobe wcn36xx 2>/dev/null || true; sleep 2; wifi up"
+	}
+	if cfg.RunCommand == nil {
+		cfg.RunCommand = runShellCommand
 	}
 	return &Collector{cfg: cfg, log: logger}
 }

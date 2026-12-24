@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -222,6 +223,16 @@ func TestNoiseServerFlow(t *testing.T) {
 	if err := reg.Define(Entity{ID: "op", Key: 3, Kind: KindTextSensor, Name: "Operator"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := reg.Define(Entity{ID: "restart", Key: 4, Kind: KindButton, Name: "Restart"}); err != nil {
+		t.Fatal(err)
+	}
+	var buttonPressed atomic.Bool
+	if err := reg.SetButtonHandler("restart", func(context.Context) error {
+		buttonPressed.Store(true)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	reg.SetNumber("temp", 42.5)
 	reg.SetBool("online", true)
 	reg.SetText("op", "CHN-UNICOM")
@@ -299,7 +310,7 @@ func TestNoiseServerFlow(t *testing.T) {
 			break
 		}
 	}
-	if counts[pb.MsgListEntitiesSensor] != 1 || counts[pb.MsgListEntitiesBinarySensor] != 1 || counts[pb.MsgListEntitiesTextSensor] != 1 {
+	if counts[pb.MsgListEntitiesSensor] != 1 || counts[pb.MsgListEntitiesBinarySensor] != 1 || counts[pb.MsgListEntitiesTextSensor] != 1 || counts[pb.MsgListEntitiesButton] != 1 {
 		t.Fatalf("entity counts=%v", counts)
 	}
 
@@ -326,6 +337,16 @@ func TestNoiseServerFlow(t *testing.T) {
 	typ, _ = cli.readMsg(t)
 	if typ != pb.MsgPingResponse {
 		t.Fatalf("expected ping response, got %d", typ)
+	}
+
+	// Button command
+	cli.sendMsg(t, pb.MsgButtonCommand, &pb.ButtonCommandRequest{Key: 4})
+	deadline = time.Now().Add(2 * time.Second)
+	for !buttonPressed.Load() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !buttonPressed.Load() {
+		t.Fatal("button handler was not invoked")
 	}
 
 	// Disconnect

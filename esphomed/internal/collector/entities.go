@@ -29,6 +29,8 @@ const (
 	IDWwanConnected    = "wwan_connected"
 	IDWiFiAPUp         = "wifi_ap_up"
 	IDCharging         = "charging"
+	IDRestartSystem    = "restart_system"
+	IDRestartWiFi      = "restart_wifi"
 )
 
 // AllEntities returns the static entity definitions. Keys must never be
@@ -60,5 +62,7 @@ func AllEntities() []esphome.Entity {
 		{ID: IDWwanConnected, Key: 1201, Kind: esphome.KindBinarySensor, Name: "WWAN Connected", Icon: "mdi:wan", DeviceClass: "connectivity", Category: esphome.CategoryDiagnostic},
 		{ID: IDWiFiAPUp, Key: 1202, Kind: esphome.KindBinarySensor, Name: "WiFi AP Up", Icon: "mdi:wifi", DeviceClass: "connectivity", Category: esphome.CategoryDiagnostic},
 		{ID: IDCharging, Key: 1203, Kind: esphome.KindBinarySensor, Name: "Charging", Icon: "mdi:battery-charging", DeviceClass: "battery_charging"},
+		{ID: IDRestartSystem, Key: 1301, Kind: esphome.KindButton, Name: "Restart System", Icon: "mdi:restart", DeviceClass: "restart"},
+		{ID: IDRestartWiFi, Key: 1302, Kind: esphome.KindButton, Name: "Restart WiFi", Icon: "mdi:wifi"},
 	}
 }

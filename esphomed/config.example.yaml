@@ -13,3 +13,6 @@ interval: 15s
 wwan_interface: wwan0
 modem_qmi: /dev/wwan0qmi0
 sys_root: /
+# Commands run by the Restart System / Restart WiFi buttons.
+restart_system_command: "sync && reboot"
+restart_wifi_command: "wifi down; sleep 2; rmmod wcn36xx 2>/dev/null || true; sleep 1; modprobe wcn36xx 2>/dev/null || true; sleep 2; wifi up"

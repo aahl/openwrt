@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -218,5 +219,38 @@ func TestCollectMalformedValuesClearState(t *testing.T) {
 func TestParseMMCLIOutputEmpty(t *testing.T) {
 	if _, err := parseMMCLIOutput(""); err == nil {
 		t.Fatal("expected error for empty mmcli output")
+	}
+}
+
+func TestRegisterButtonsRunConfiguredCommands(t *testing.T) {
+	reg := newTestRegistry(t)
+	ran := map[string]bool{}
+	c := New(Config{
+		SysRoot:              t.TempDir(),
+		RestartSystemCommand: "echo reboot",
+		RestartWifiCommand:   "echo wifi",
+		RunCommand: func(_ context.Context, command string) error {
+			ran[command] = true
+			return nil
+		},
+	}, nil)
+	if err := c.RegisterButtons(reg); err != nil {
+		t.Fatalf("register buttons: %v", err)
+	}
+	keys := map[string]uint32{}
+	for _, e := range reg.Entities() {
+		keys[e.ID] = e.Key
+	}
+	for _, id := range []string{IDRestartSystem, IDRestartWiFi} {
+		handler, ok := reg.ButtonHandler(keys[id])
+		if !ok {
+			t.Fatalf("no handler for %s", id)
+		}
+		if err := handler(context.Background()); err != nil {
+			t.Fatalf("handler %s: %v", id, err)
+		}
+	}
+	if !ran["echo reboot"] || !ran["echo wifi"] {
+		t.Fatalf("commands run: %v", ran)
 	}
 }

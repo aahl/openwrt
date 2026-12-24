@@ -57,7 +57,8 @@ type Server struct {
 	pending      map[net.Conn]struct{}
 	handshakeSem chan struct{}
 
-	stateSignal chan struct{}
+	runningButtons sync.Map
+	stateSignal    chan struct{}
 }
 
 const maxConcurrentHandshakes = 8
@@ -249,6 +250,14 @@ func (s *Server) handlePacket(cc *clientConn, peer string, msgType uint16, paylo
 		// integration only subscribes when the user opens the log view.
 		return false, nil
 
+	case pb.MsgButtonCommand:
+		var req pb.ButtonCommandRequest
+		if err := proto.Unmarshal(payload, &req); err != nil {
+			return false, fmt.Errorf("decode button command: %w", err)
+		}
+		s.dispatchButton(peer, req.GetKey())
+		return false, nil
+
 	default:
 		s.log.Debug("ignoring unsupported message", "peer", peer, "type", msgType, "bytes", len(payload))
 		return false, nil
@@ -303,6 +312,29 @@ func (s *Server) send(cc *clientConn, msgType uint16, msg proto.Message) error {
 		return err
 	}
 	return nil
+}
+
+func (s *Server) dispatchButton(peer string, key uint32) {
+	handler, ok := s.registry.ButtonHandler(key)
+	if !ok {
+		s.log.Warn("button command for unknown key", "peer", peer, "key", key)
+		return
+	}
+	if _, loaded := s.runningButtons.LoadOrStore(key, struct{}{}); loaded {
+		s.log.Info("button already running, ignoring press", "peer", peer, "key", key)
+		return
+	}
+	s.log.Info("button pressed", "peer", peer, "key", key)
+	go func() {
+		defer s.runningButtons.Delete(key)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := handler(ctx); err != nil {
+			s.log.Error("button action failed", "key", key, "error", err)
+			return
+		}
+		s.log.Info("button action completed", "key", key)
+	}()
 }
 
 func mapCategory(category string) pb.EntityCategory {
@@ -362,6 +394,16 @@ func (s *Server) sendEntities(cc *clientConn) error {
 				Key:            e.Key,
 				Name:           e.Name,
 				Icon:           e.Icon,
+				EntityCategory: mapCategory(e.Category),
+			}
+		case KindButton:
+			msgType = pb.MsgListEntitiesButton
+			msg = &pb.ListEntitiesButtonResponse{
+				ObjectId:       e.ID,
+				Key:            e.Key,
+				Name:           e.Name,
+				Icon:           e.Icon,
+				DeviceClass:    e.DeviceClass,
 				EntityCategory: mapCategory(e.Category),
 			}
 		default:

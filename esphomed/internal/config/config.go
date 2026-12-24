@@ -15,39 +15,43 @@ import (
 
 // Config is the runtime configuration loaded from the YAML config file.
 type Config struct {
-	Listen          string `yaml:"listen"`
-	Name            string `yaml:"name"`
-	FriendlyName    string `yaml:"friendly_name"`
-	EncryptionKey   string `yaml:"encryption_key"`
-	MAC             string `yaml:"mac"`
-	Model           string `yaml:"model"`
-	Manufacturer    string `yaml:"manufacturer"`
-	EsphomeVersion  string `yaml:"esphome_version"`
-	ProjectName     string `yaml:"project_name"`
-	ProjectVersion  string `yaml:"project_version"`
-	Interval        string `yaml:"interval"`
-	WifiInterface   string `yaml:"wifi_interface"`
-	WWANInterface   string `yaml:"wwan_interface"`
-	ModemQMI        string `yaml:"modem_qmi"`
-	SysRoot         string `yaml:"sys_root"`
-	intervalParsed  time.Duration
-	encryptionBytes []byte
+	Listen               string `yaml:"listen"`
+	Name                 string `yaml:"name"`
+	FriendlyName         string `yaml:"friendly_name"`
+	EncryptionKey        string `yaml:"encryption_key"`
+	MAC                  string `yaml:"mac"`
+	Model                string `yaml:"model"`
+	Manufacturer         string `yaml:"manufacturer"`
+	EsphomeVersion       string `yaml:"esphome_version"`
+	ProjectName          string `yaml:"project_name"`
+	ProjectVersion       string `yaml:"project_version"`
+	Interval             string `yaml:"interval"`
+	WifiInterface        string `yaml:"wifi_interface"`
+	WWANInterface        string `yaml:"wwan_interface"`
+	ModemQMI             string `yaml:"modem_qmi"`
+	RestartSystemCommand string `yaml:"restart_system_command"`
+	RestartWifiCommand   string `yaml:"restart_wifi_command"`
+	SysRoot              string `yaml:"sys_root"`
+	intervalParsed       time.Duration
+	encryptionBytes      []byte
 }
 
 // Default returns sensible defaults for the MF601SL deployment.
 func Default() Config {
 	return Config{
-		Listen:         "0.0.0.0:6053",
-		Name:           "mf601sl",
-		FriendlyName:   "MF601SL MiFi",
-		Model:          "MF601SL CT V06",
-		Manufacturer:   "ESPhomED",
-		EsphomeVersion: "2026.12.2",
-		ProjectName:    "aahl.esphomed",
-		Interval:       "15s",
-		WWANInterface:  "wwan0",
-		ModemQMI:       "/dev/wwan0qmi0",
-		SysRoot:        "/",
+		Listen:               "0.0.0.0:6053",
+		Name:                 "mf601sl",
+		FriendlyName:         "MF601SL MiFi",
+		Model:                "MF601SL CT V06",
+		Manufacturer:         "ESPhomED",
+		EsphomeVersion:       "2026.12.2",
+		ProjectName:          "aahl.esphomed",
+		Interval:             "15s",
+		WWANInterface:        "wwan0",
+		ModemQMI:             "/dev/wwan0qmi0",
+		RestartSystemCommand: "sync && reboot",
+		RestartWifiCommand:   "wifi down; sleep 2; rmmod wcn36xx 2>/dev/null || true; sleep 1; modprobe wcn36xx 2>/dev/null || true; sleep 2; wifi up",
+		SysRoot:              "/",
 	}
 }
 
@@ -165,6 +169,12 @@ func (c *Config) Validate() error {
 	}
 	if strings.TrimSpace(c.ModemQMI) == "" {
 		c.ModemQMI = "/dev/wwan0qmi0"
+	}
+	if strings.TrimSpace(c.RestartSystemCommand) == "" {
+		c.RestartSystemCommand = "sync && reboot"
+	}
+	if strings.TrimSpace(c.RestartWifiCommand) == "" {
+		c.RestartWifiCommand = "wifi down; sleep 2; rmmod wcn36xx 2>/dev/null || true; sleep 1; modprobe wcn36xx 2>/dev/null || true; sleep 2; wifi up"
 	}
 	return nil
 }

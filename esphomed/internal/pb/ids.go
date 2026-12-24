@@ -22,6 +22,8 @@ const (
 	MsgTextSensorStateResponse    uint16 = 27
 	MsgSubscribeLogsRequest       uint16 = 28
 	MsgSubscribeLogsResponse      uint16 = 29
+	MsgListEntitiesButton         uint16 = 61
+	MsgButtonCommand              uint16 = 62
 	MsgDeviceCapabilitiesRequest  uint16 = 149
 	MsgDeviceCapabilitiesResponse uint16 = 150
 )

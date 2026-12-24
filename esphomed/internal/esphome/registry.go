@@ -1,6 +1,7 @@
 package esphome
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -14,7 +15,10 @@ const (
 	KindSensor Kind = iota
 	KindBinarySensor
 	KindTextSensor
+	KindButton
 )
+
+type ButtonHandler func(ctx context.Context) error
 
 const (
 	CategoryNone       = ""
@@ -63,14 +67,16 @@ type Registry struct {
 	byID     map[string]*Entity
 	byKey    map[uint32]*Entity
 	values   map[string]Value
+	handlers map[uint32]ButtonHandler
 	onUpdate func()
 }
 
 func NewRegistry() *Registry {
 	return &Registry{
-		byID:   make(map[string]*Entity),
-		byKey:  make(map[uint32]*Entity),
-		values: make(map[string]Value),
+		byID:     make(map[string]*Entity),
+		byKey:    make(map[uint32]*Entity),
+		values:   make(map[string]Value),
+		handlers: make(map[uint32]ButtonHandler),
 	}
 }
 
@@ -136,6 +142,27 @@ func (r *Registry) lookupLocked(id string, kind Kind) (*Entity, error) {
 		return nil, fmt.Errorf("entity %q has wrong kind", id)
 	}
 	return e, nil
+}
+
+// SetButtonHandler registers the callback invoked when a button entity is
+// pressed. It returns an error if the entity is not a button.
+func (r *Registry) SetButtonHandler(id string, fn ButtonHandler) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, err := r.lookupLocked(id, KindButton)
+	if err != nil {
+		return err
+	}
+	r.handlers[e.Key] = fn
+	return nil
+}
+
+// ButtonHandler returns the callback registered for a button key.
+func (r *Registry) ButtonHandler(key uint32) (ButtonHandler, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	fn, ok := r.handlers[key]
+	return fn, ok
 }
 
 // SetNumber updates a numeric sensor.

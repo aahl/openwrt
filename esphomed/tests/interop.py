@@ -49,8 +49,8 @@ async def run(args: argparse.Namespace) -> None:
         assert info.api_encryption_supported, "device should advertise Noise support"
 
         entities, _services = await client.list_entities_services()
-        assert len(entities) == 25, f"expected 25 entities, got {len(entities)}"
-        for required in ("battery_level", "uptime", "lte_rsrp", "operator", "wwan_connected", "wifi_ap_up"):
+        assert len(entities) == 27, f"expected 27 entities, got {len(entities)}"
+        for required in ("battery_level", "uptime", "cpu_temperature", "lte_rsrp", "operator", "wwan_connected", "wifi_ap_up", "restart_system", "restart_wifi"):
             assert any(getattr(e, "object_id", "") == required for e in entities), f"missing entity {required}"
 
         def on_state(state):

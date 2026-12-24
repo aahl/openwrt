@@ -35,6 +35,9 @@ sys_root: /
 	if len(cfg.PSK()) != 32 {
 		t.Fatalf("psk len=%d", len(cfg.PSK()))
 	}
+	if cfg.RestartSystemCommand != "sync && reboot" || cfg.RestartWifiCommand != "wifi down; sleep 2; rmmod wcn36xx 2>/dev/null || true; sleep 1; modprobe wcn36xx 2>/dev/null || true; sleep 2; wifi up" {
+		t.Fatalf("unexpected default restart commands: %+v", cfg)
+	}
 }
 
 func TestLoadYAMLUnknownField(t *testing.T) {

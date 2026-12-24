@@ -90,12 +90,18 @@ func main() {
 	defer stop()
 
 	col := collector.New(collector.Config{
-		Interval:      cfg.CollectInterval(),
-		SysRoot:       cfg.SysRoot,
-		WifiInterface: cfg.WifiInterface,
-		WWANInterface: cfg.WWANInterface,
-		ModemQMI:      cfg.ModemQMI,
+		Interval:             cfg.CollectInterval(),
+		SysRoot:              cfg.SysRoot,
+		WifiInterface:        cfg.WifiInterface,
+		WWANInterface:        cfg.WWANInterface,
+		ModemQMI:             cfg.ModemQMI,
+		RestartSystemCommand: cfg.RestartSystemCommand,
+		RestartWifiCommand:   cfg.RestartWifiCommand,
 	}, logger.With("component", "collector"))
+	if err := col.RegisterButtons(registry); err != nil {
+		logger.Error("register buttons failed", "error", err)
+		os.Exit(1)
+	}
 	go col.Run(ctx, registry)
 
 	logger.Info("starting esphomed", "version", buildinfo.Version, "name", cfg.Name,
