@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/msm8916-generic-mf601sl-ct-v06.dts
-@@ -0,0 +1,278 @@
+@@ -0,0 +1,297 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MF601SL_CT_V06 — generic 3-SIM battery MiFi (UQ160C / MF330-4G),
@@ -29,6 +29,7 @@
 +#include "msm8916-ufi.dtsi"
 +
 +#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/iio/qcom,spmi-vadc.h>
 +#include <dt-bindings/leds/common.h>
 +
 +/ {
@@ -260,7 +261,25 @@
 +	monitored-battery = <&battery>;
 +	power-supplies = <&pm8916_charger>;
 +
++	/* Pack NTC, sampled through the PMIC VADC rather than the BMS block. */
++	io-channels = <&pm8916_vadc VADC_LR_MUX1_BAT_THERM>;
++	io-channel-names = "batt-therm";
++
 +	status = "okay";
++};
++
++/*
++ * Pack thermistor, as the stock DT describes it (chan@30, label
++ * "batt_therm", ratiometric, therm scale function). qcom,hw-settle-time is
++ * in microseconds on mainline; the stock 16 ms settle is <16000>.
++ */
++&pm8916_vadc {
++	channel@30 {
++		reg = <VADC_LR_MUX1_BAT_THERM>;
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <16000>;
++	};
 +};
 +
 +&usb {
