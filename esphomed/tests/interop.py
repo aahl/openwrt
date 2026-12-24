@@ -58,17 +58,20 @@ async def run(args: argparse.Namespace) -> None:
 
         client.subscribe_states(on_state)
 
+        # Buttons are command-only entities and never report state.
+        stateful = [e for e in entities if type(e).__name__ != "ButtonInfo"]
+
         uptime_key = by_key_key(entities, "uptime") if os.path.exists("/proc/uptime") else None
         deadline = asyncio.get_running_loop().time() + 5.0
         while asyncio.get_running_loop().time() < deadline:
-            states_ready = len(states) >= len(entities)
+            states_ready = len(states) >= len(stateful)
             uptime_ready = uptime_key is None or (
                 uptime_key in states and not getattr(states[uptime_key], "missing_state", True)
             )
             if states_ready and uptime_ready:
                 break
             await asyncio.sleep(0.1)
-        assert len(states) >= len(entities), f"got states for {len(states)}/{len(entities)} entities"
+        assert len(states) >= len(stateful), f"got states for {len(states)}/{len(stateful)} entities"
 
         # Require host data only where the Linux procfs/sysfs fixtures exist.
         if uptime_key is not None:
